@@ -369,11 +369,13 @@ def plan_duplication(snapshot: Snapshot, config: Config) -> Planned | Skipped:
     if not groups:
         return Skipped("duplication", "jscpd", is_required("duplication", config), "no changed source files")
     formats = ",".join(sorted({fmt for language in groups for fmt in JSCPD_FORMATS[language]}))
+    # A worktree at HEAD holds only committed, tracked files, so ignored and uncommitted files
+    # stay out on every jscpd version: 4 needs --gitignore for that, and 5 rejects the flag.
     return needs_tool("duplication", "jscpd", snapshot, config, lambda: Planned("duplication", "jscpd", (
-        "jscpd", "--silent", "--gitignore", "--reporters", "json", "--output", "{report_dir}",
+        "jscpd", "--silent", "--reporters", "json", "--output", "{report_dir}",
         "--min-tokens", str(config.min_tokens), "--format", formats,
         "--ignore", ",".join((*SEARCH_EXCLUDES, *config.exclude)), ".",
-    ), "", "fast", "jscpd", is_required("duplication", config)))
+    ), "", "fast", "jscpd", is_required("duplication", config), in_worktree=True))
 
 
 def plan_purity(snapshot: Snapshot, config: Config) -> Planned | Skipped:

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -71,15 +72,18 @@ class LoadsIntoOpencode(unittest.TestCase):
     """Loads the repository as a local plugin into a throwaway project; no model is called."""
 
     def opencode(self, plugin_entry: object, *arguments: str) -> object:
-        with tempfile.TemporaryDirectory() as project:
+        with tempfile.TemporaryDirectory() as project, tempfile.TemporaryDirectory() as config_home:
             config = {"$schema": "https://opencode.ai/config.json", "plugin": [plugin_entry]}
             (Path(project) / "opencode.json").write_text(json.dumps(config), encoding="utf-8")
+            # An empty global configuration, so a plugin the user installed globally (this one
+            # from git, say) does not register its skills before the checkout under test does.
+            environment = {**os.environ, "XDG_CONFIG_HOME": config_home}
             # opencode cuts long output short when it writes to a pipe, so it writes to a file.
             output = Path(project) / "output.json"
             with output.open("w", encoding="utf-8") as stdout:
                 completed = subprocess.run(
                     ["opencode", "debug", *arguments], cwd=project, stdout=stdout,
-                    stderr=subprocess.PIPE, text=True, timeout=120,
+                    stderr=subprocess.PIPE, text=True, timeout=120, env=environment,
                 )
             self.assertEqual(completed.returncode, 0, completed.stderr[-2000:])
             return json.loads(output.read_text(encoding="utf-8"))
