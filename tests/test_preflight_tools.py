@@ -439,6 +439,23 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
         self.assertEqual(len(git(self.repo, "worktree", "list").splitlines()), 1)
 
+    @unittest.skipUnless(have("jscpd"), "jscpd not installed")
+    def test_duplication_scans_the_commit_not_the_working_tree(self) -> None:
+        body = "".join(f"    total = total + values[{n}] * weights[{n}] - offsets[{n}]\n" for n in range(8))
+        clone = f"def score(values, weights, offsets):\n    total = 0\n{body}    return total\n"
+        self.commit({".gitignore": "ignored.py\n", "a.py": clone})
+        git(self.repo, "branch", "-f", "main", "HEAD")
+        self.commit({"b.py": clone.replace("score", "rank")})
+        (self.repo / "b.py").write_text("rank = None\n")  # the clone is committed, not in the working tree
+        (self.repo / "ignored.py").write_text(clone)
+        _, report = self.run_tools("--only", "duplication")
+        check = report["checks"][0]
+        self.assertNotEqual(check["status"], "ERROR", check)
+        findings = check["findings"]
+        self.assertEqual({finding["file"] for finding in findings}, {"b.py"}, check)
+        self.assertNotIn("ignored.py", json.dumps(findings))
+        self.assertEqual(len(git(self.repo, "worktree", "list").splitlines()), 1)
+
     def test_slow_checks_wait_for_permission(self) -> None:
         self.commit({".pre-commit-config.yaml": "repos: []\n", "a.py": "x = 1\n"})
         _, report = self.run_tools("--only", "project")
